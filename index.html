@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
@@ -7,29 +7,90 @@
   <style>
     body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
     textarea { box-sizing: border-box; display: block; width: 100%; margin: .5rem 0; padding: .5rem; font: inherit; }
-    button { padding: .4rem .8rem; font: inherit; }
-    pre { white-space: pre-wrap; }
+    button { padding: .4rem .8rem; font: inherit; cursor: pointer; }
+    .card { margin-top: 1.25rem; padding: 1rem; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; }
+    .card[hidden] { display: none; }
+    .warning { border-color: #d4a72c; background: #fff8c5; }
+    .error { border-color: #cf222e; background: #ffebe9; }
+    .label { font-weight: 600; margin-bottom: .25rem; }
+    .draft-text { white-space: pre-wrap; margin: 0; }
   </style>
 </head>
 <body>
   <h1>Входящие заявки</h1>
   <form>
     <label for="message">Текст заявки</label>
-    <textarea id="message" rows="4"></textarea>
+    <textarea id="message" rows="4" placeholder="Введите текст обращения клиента..."></textarea>
     <button type="submit">Разобрать заявку</button>
   </form>
-  <pre id="result" aria-live="polite"></pre>
+
+  <div id="status-box" class="card" aria-live="polite" hidden></div>
+
+  <div id="output-box" class="card" hidden>
+    <div class="label">Тема: <span id="topic-value"></span></div>
+    <div class="label" style="margin-top: .75rem;">Черновик ответа:</div>
+    <p id="draft-value" class="draft-text"></p>
+  </div>
+
   <script type="module">
     const form = document.querySelector("form");
-    const result = document.querySelector("#result");
+    const statusBox = document.querySelector("#status-box");
+    const outputBox = document.querySelector("#output-box");
+    const topicValue = document.querySelector("#topic-value");
+    const draftValue = document.querySelector("#draft-value");
+
+    const TOPIC_LABELS = {
+      delivery: "Доставка (delivery)",
+      pricing: "Стоимость и цены (pricing)",
+      other: "Другое (other)",
+    };
+
+    function clearOutput() {
+      topicValue.textContent = "";
+      draftValue.textContent = "";
+      outputBox.hidden = true;
+    }
+
+    function showStatus(text, type = "") {
+      statusBox.textContent = text;
+      statusBox.className = type ? `card ${type}` : "card";
+      statusBox.hidden = false;
+    }
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const reply = await fetch("/api/triage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: document.querySelector("#message").value }),
-      });
-      result.textContent = JSON.stringify(await reply.json(), null, 2);
+      clearOutput();
+      showStatus("Обработка заявки...");
+
+      try {
+        const reply = await fetch("/api/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: document.querySelector("#message").value }),
+        });
+
+        const data = await reply.json();
+
+        if (!reply.ok || data.status === "invalid_input") {
+          showStatus("Ошибка: введите непустой текст заявки.", "error");
+          return;
+        }
+
+        if (data.status === "manual_review") {
+          showStatus("Требуется ручная проверка: AI-помощник не смог корректно разобрать заявку или превысил время ожидания.", "warning");
+          return;
+        }
+
+        if (data.status === "ready") {
+          statusBox.hidden = true;
+          topicValue.textContent = TOPIC_LABELS[data.topic] || data.topic;
+          draftValue.textContent = data.draft;
+          outputBox.hidden = false;
+        }
+      } catch {
+        clearOutput();
+        showStatus("Ошибка сети при обращении к серверу.", "error");
+      }
     });
   </script>
 </body>
